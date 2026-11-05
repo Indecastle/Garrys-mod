@@ -22,7 +22,7 @@ local MapConfigs = {
         AutoMap = true,
         SizeMap = 30000,
         BoundsMin = Vector(-15000, -15000, -1000),
-        BoundsMax = Vector(15000, 15000, 2000),
+        BoundsMax = Vector(15000, 15000, 1000),
         CamHeight = 5000,
         Z = 10000,
         Zoom = 4
@@ -66,7 +66,17 @@ local MapConfigs = {
         CamHeight = -10000,
         Z = 10000,
         Zoom = 4
-    }
+    },
+    ["gm_novenka_improved"] = {
+        Detail = 5,
+        AutoMap = true,
+        SizeMap = 30000,
+        BoundsMin = nil,
+        BoundsMax = nil,
+        CamHeight = 20000,
+        Z = 10000,
+        Zoom = 4
+    },
 }
 
 local CurrentMapConfig = MapConfigs[game.getMap()] or {}

@@ -11,34 +11,31 @@ local DiffTrace = 4.0
 local MaxTraces = 11
 
 local IsSetPos = true
-local CustomSetPosSpeed = 110
+local CustomSetPosSpeed = 150
 local CustomForceSpeed = 300
 
-local LocalPos1 = Vector(50, 100, 0)
-local LocalPos2 = Vector(50, -100, 0)
+local LocalPos1 = Vector(50, 100, 0)   -- front sensor
+local LocalPos2 = Vector(50, -100, 0)  -- rear sensor
 local LocalPosCenter= Vector(0, 50, 0)
-local OffsetHeight = 100
+local OffsetHeight = 20
 local AddOwnAngle = Angle(0, 90, 0)
 
-
-function calcDegree(degree)
-    if IsSetPos then
-        --print(''..degree .. ' ' .. math.sign(degree)*(math.sign(degree)*degree)^1.3)
-        return math.sign(degree)*(math.sign(degree)*degree)^1.5
-        --return degree*1.0
-    else
-        --degree = degree + 2
-        --return math.sign(degree) * ((degree*0.5)^2) * 2 - 2
-        return math.sign(degree) * ((degree*1)^2) * 2.0
-    end
-end
+-- Steering tuning (new) ------------------------------------------
+local EdgeRefineSteps = 3     -- extra bisection traces per sensor -> sub-trace precision (0 = off)
+local SteerGain = 0.5         -- fraction of the measured error corrected per step (0..1). Lower = smoother
+local MaxShiftPerStep = 8     -- max sideways correction per step (units)
+local MaxYawPerStep = 3       -- max yaw correction per step (degrees)
+local DeadZone = 0.75         -- sensor errors smaller than this (units) are ignored -> no twitching at rest
+local MaxStepDistance = 75    -- IsSetPos: forward move is split into steps this long, each one re-steered
+                              -- (set it >= CustomSetPosSpeed to get one step per tick)
+local KillPhysicsDrift = true -- IsSetPos: stop leftover physics velocity from pushing the prop between ticks
 
 
 -----------------------------------------------------------------
 
 local _MaxDiff = DiffTrace * MaxTraces
 local _CenterDiff = _MaxDiff / 2
-    
+
 local CenterNumber = math.round(MaxTraces / 2)
 local E = chip()
 local pos = E:getPos() + Vector(0,0,50)
@@ -81,7 +78,10 @@ local ents = find.byClass("prop_physics", function(ent)
     return ent:getPos():getDistance(E:getPos()) < 1000
 end)
 local P = find.closest(ents, E:getPos())  -- models/sprops/rectangles/size_6/rect_96x240x3.mdl
---P:enableGravity(false)
+
+if IsSetPos then
+    P:enableGravity(false) -- otherwise gravity velocity keeps building up while we teleport the prop
+end
 
 local EntityCriticalPD = require("libs/criticalpd.txt")
 local pd = EntityCriticalPD:new(P, 500, 500)
@@ -89,9 +89,6 @@ local pd = EntityCriticalPD:new(P, 500, 500)
 local _pos = P:getPos()
 local _ang = P:getAngles()
 
-
---local H1 = holograms.create(P:localToWorld(LocalPos1), E:getAngles(), "models/holograms/hq_sphere.mdl", Vector(0.5)) --H1:setParent(P)
---local H2 = holograms.create(P:localToWorld(LocalPos2), E:getAngles(), "models/holograms/hq_sphere.mdl", Vector(0.5)) --H2:setParent(P)
 
 local Hs1 = {}
 local Hs2 = {}
@@ -105,165 +102,158 @@ if HoloTest then
 end
 
 
+-- Keep the prop at hover height + flat heading, then apply it
 function rotate(pos, ang)
-    local down = Vector(0,0,-1)
-    local pos0 = P:getPos()
-    local tr = trace.trace(pos0, pos0 + down:getNormalized()*(OffsetHeight+200), {P}, MASK.ALL, nil, false)
-    local dist = tr.Hit and pos0:getDistance(tr.HitPos) or 0
-    
     local dir = ang:getForward()
     dir.z = 0
     local balanceAng = (dir:getNormalized():getAngle())
-    
+
+    -- trace the ground under the NEW position (old code used the old position -> height lag/bumps)
+    local from = Vector(pos.x, pos.y, P:getPos().z + 50)
+    local tr = trace.trace(from, from + Vector(0, 0, -(OffsetHeight + 250)), {P}, MASK.ALL, nil, false)
     if tr.Hit then
-        --print(dist)
-        --local dist2 = (50-dist) * 5
         pos.z = tr.HitPos.z + OffsetHeight
-        --pd:simulateForceCustomError(Vector(0,0,0), Vector(0,0,dist) - P:getVelocity())
-        
-        --local force = Vector(0,0,dist2) - P:getVelocity()
-        --P:applyForceCenter(force*P:getMass())
-        
-        _pos = pos
-        _ang = ang
-        if IsSetPos then
-            P:setPos(pos)
-            P:setAngles(balanceAng)
-        else
-            pd:setTarget(pos, balanceAng)
-            pd:simulate()
-        end
+    end
+
+    _pos = pos
+    _ang = ang
+    if IsSetPos then
+        P:setPos(pos)
+        P:setAngles(balanceAng)
+    else
+        pd:setTarget(pos, balanceAng)
+        pd:simulate()
     end
 end
 
-function getRotate(p0, a0, localPos, degree)
-    local p1, a1 = localToWorld(localPos, Angle(0, calcDegree(degree), 0), p0, a0)
-    local p2, a2 = localToWorld(-localPos, Angle(0,0,0), p1, a1)
-    return p2, a2
+
+-- Sideways direction (flat) along which the sensor traces are spread
+local function sideDir()
+    local dir = P:getForward()
+    dir.z = 0
+    return (dir:getNormalized():getAngle() + AddOwnAngle):getRight()
+end
+
+-- One downward trace at a (possibly fractional) trace index
+local function sample(worldPos, side, f)
+    local p = worldPos + side * (_CenterDiff - DiffTrace * (f - 1))
+    local tr = trace.line(p, p + Vector(0, 0, -1000), {P}, MASK.ALL, nil, false)
+    local dist = tr.Hit and p:getDistance(tr.HitPos) or math.huge -- a miss must NOT count as distance 0
+    return tr, dist
 end
 
 
-function findMetal(trs, trdist, hs)
+-- Measures how far the rail edge is from where it should be.
+-- Returns the error in units along the prop's local X axis (positive = rail is towards +X), or nil if no rail.
+local function measure(localPos, hs)
     local diffH = 2
-    
-    local maxI = 1
-    local minI1 = 1
-    local maxI1 = 1
-    
-    --------------------
-    for i=1, MaxTraces do
-        if trdist[i] < trdist[maxI] then
-            maxI = i
-        end
-    end
-    --------------------
-    for i=1, MaxTraces do
-        if trdist[i] > trdist[maxI] + diffH then
-            minI1 = i
-            break
-        end
-    end
-    --------------------
-    --maxI1 = minI1
-    for i=minI1, MaxTraces do
-        if trdist[i] < trdist[maxI] + diffH then
-            maxI1 = i
-            break
-        end
-    end
-    --------------------
-    
-    if HoloTest then
-        hs[minI1]:setColor(Color(255,255,0))
-        hs[maxI1]:setColor(Color(0,255,0))
-    end
-    
-    return maxI1
-end
+    local side = sideDir()
+    local worldPos = P:localToWorld(localPos)
 
+    local dist, metal = {}, {}
+    local top = math.huge
+    for i = 1, MaxTraces do
+        local tr, d = sample(worldPos, side, i)
+        dist[i] = d
+        metal[i] = tr.Hit and tr.MatType == MAT.METAL
+        if metal[i] and d < top then top = d end
 
-function trace_one(localPos, hs, isPositiveRotate)
-    --local down = P:getUp() * -1
-    local down = Vector(0,0,-1)
-    
-    local trs = {}
-    --local trb = {}
-    local trdist = {}
-    local isHaveMetal = false
-    for i=1, MaxTraces do
-        local dir = P:getForward()
-        dir.z = 0
-        local balanceDir = (dir:getNormalized():getAngle() + AddOwnAngle):getRight()
-        
-        --local worldPos, _ = localToWorld(localPos, Angle(), p0, a0)
-        local worldPos = P:localToWorld(localPos)
-        local pos = worldPos - balanceDir*(-_CenterDiff + DiffTrace*(i-1))
-        trs[#trs+1] = trace.trace(pos, pos + down:getNormalized()*1000, {P}, MASK.ALL, nil, false)
-        trdist[#trdist+1] = trs[i].Hit and pos:getDistance(trs[i].HitPos) or 0
-        --trb[#trb+1] = trs[i].MatType == MAT.METAL
-        if trs[i].MatType == MAT.METAL then
-            isHaveMetal = true
-        end
-        
         if HoloTest then
-            hs[i]:setColor(Color(255,0,0))
-            hs[i]:setPos(trs[i].HitPos)
+            hs[i]:setColor(Color(255, 0, 0))
+            hs[i]:setPos(tr.HitPos)
         end
     end
-    
-    if !isHaveMetal then
-        return nil
+
+    if top == math.huge then return nil end -- no metal under this sensor
+
+    -- first trace (from index 1) that sits on the rail top
+    local first
+    for i = 1, MaxTraces do
+        if metal[i] and dist[i] < top + diffH then
+            first = i
+            break
+        end
     end
-    local maxI1 = findMetal(trs, trdist, hs)
-    if maxI1 ~= 0 then
-        local diffNum = CenterNumber - maxI1
-        return isPositiveRotate and diffNum or -diffNum
-        --if diffNum ~= 0 then rotate(localPos2, isPositiveRotate and diffNum or -diffNum) end
+
+    -- Edge position as a fractional trace index.
+    -- If trace 1 is already on the rail, the edge is outside the window: saturate at 1
+    -- (always pushes the right way; the old code jumped to a different edge/index here).
+    local edge = first
+    if first > 1 then
+        local lo, hi = first - 1, first -- lo = off rail, hi = on rail
+        for _ = 1, EdgeRefineSteps do
+            local mid = (lo + hi) / 2
+            local tr, d = sample(worldPos, side, mid)
+            if tr.Hit and tr.MatType == MAT.METAL and d < top + diffH then
+                hi = mid
+            else
+                lo = mid
+            end
+        end
+        edge = (lo + hi) / 2
     end
+
+    if HoloTest then
+        hs[first]:setColor(Color(0, 255, 0))
+        if first > 1 then hs[first - 1]:setColor(Color(255, 255, 0)) end
+    end
+
+    return (CenterNumber - edge) * DiffTrace
 end
 
 
-function trace_handle()
-    local pos, ang = P:getPos(), P:getAngles()
-    
-    local diffNum1 = trace_one(LocalPos1, Hs1, false)
-    if diffNum1 ~= nil and diffNum1 ~= 0 then 
-        pos, ang = getRotate(pos, ang, LocalPos2, diffNum1) 
+-- Measures both sensors and builds ONE combined correction (sideways shift + yaw).
+-- Returns the new pos, ang or nil if no rail was found.
+local function steer(p0, a0)
+    local e1 = measure(LocalPos1, Hs1) -- front
+    local e2 = measure(LocalPos2, Hs2) -- rear
+    if e1 == nil and e2 == nil then return nil end
+
+    -- ignore tiny errors (measurement noise), otherwise the prop keeps chasing it while standing still
+    if e1 ~= nil and math.abs(e1) < DeadZone then e1 = 0 end
+    if e2 ~= nil and math.abs(e2) < DeadZone then e2 = 0 end
+    if (e1 or 0) == 0 and (e2 or 0) == 0 then return p0, a0, false end
+
+    local y1, y2 = LocalPos1.y, LocalPos2.y
+    local pivot = Vector((LocalPos1.x + LocalPos2.x) / 2, (y1 + y2) / 2, 0)
+
+    local dx, yawRad = 0, 0
+    if e1 ~= nil and e2 ~= nil then
+        yawRad = (e2 - e1) / (y1 - y2) -- make front/rear sensor errors point opposite ways -> turn
+        dx = (e1 + e2) / 2             -- common error -> slide sideways
+    else
+        dx = e1 or e2                  -- only one sensor on the rail: just slide
     end
-    
-    local diffNum2 = trace_one(LocalPos2, Hs2, true)
-    if diffNum2 ~= nil and diffNum2 ~= 0 then 
-        pos, ang = getRotate(pos, ang, LocalPos1, diffNum2) 
-    end
-    
-    if diffNum1 ~= nil and diffNum2 ~= nil then
-        rotate(pos, ang)
+
+    dx = math.clamp(dx * SteerGain, -MaxShiftPerStep, MaxShiftPerStep)
+    local yawDeg = math.clamp(math.deg(yawRad) * SteerGain, -MaxYawPerStep, MaxYawPerStep)
+
+    -- rotate around the middle of the two sensors
+    local p1, a1 = localToWorld(pivot, Angle(0, yawDeg, 0), p0, a0)
+    local p2, a2 = localToWorld(-pivot, Angle(0, 0, 0), p1, a1)
+
+    -- slide along the prop's (flat) local X axis
+    local sx = a0:getForward()
+    sx.z = 0
+    p2 = p2 + sx:getNormalized() * dx
+
+    return p2, a2, true
+end
+
+
+function trace_handle(isMoving)
+    local p, a, corrected = steer(P:getPos(), P:getAngles())
+    if p == nil then return end
+    -- standing still and nothing to correct: don't touch the prop at all
+    if corrected or isMoving then
+        rotate(p, a)
     end
 end
 
-/*
-local oldVel = 0
-function balance_handle()
-    local down = P:getUp() * -1
-    local pos = P:getPos()
-    local tr = trace.trace(pos, pos + down:getNormalized()*(OffsetHeight+100), {P}, MASK.ALL, nil, false)
-    local dist = tr.Hit and pos:getDistance(tr.HitPos) or 0
-    
-    if tr.Hit then
-        --print(dist)
-        local dist2 = (OffsetHeight) * 5
-        --pd:simulateForceCustomError(Vector(0,0,0), Vector(0,0,dist) - P:getVelocity())
-        
-        local force = Vector(0,0,dist2) - P:getVelocity()
-        P:applyForceCenter(force*P:getMass())
-    end
-end
-*/
 
 function customForce(speed)
     local forward = (P:getAngles() + AddOwnAngle):getForward()
     if IsSetPos then
-        --P:setPos(P:localToWorld(Vector(speed,0,0)))
         P:setPos(P:getPos() + forward * speed)
     else
         pd:simulateForceCustomError(forward*speed, Vector(0))
@@ -271,35 +261,35 @@ function customForce(speed)
 end
 
 
+local function stopDrift()
+    pcall(function()
+        local ph = P:getPhysicsObject()
+        ph:setVelocity(Vector(0, 0, 0))
+        ph:setAngleVelocity(Vector(0, 0, 0))
+    end)
+end
+
+
 hook.add("think", "", function()
-    /*local ang = P:getAngles()
-    local dir = ang:getForward()
-    dir.z = 0
-    local balanceAng = (dir:getNormalized():getAngle())
-    --balanceAng.y = 0
-    
-    pd:setTargetAng(balanceAng)
-    P:setAngles(balanceAng)
-    pd:simulateAngForce()*/
-    
-    --pd:setTarget(E:getPos() + Vector(0,-50,0), E:getAngles())
-    --pd:simulate()
-    --pd:simulateForceCustomError(Vector(100,0,10), Vector(100,0,0))
-    
-    trace_handle()
-    --balance_handle()
-    
-    local forceValue = IsSetPos and CustomSetPosSpeed or CustomForceSpeed
-    if _IsKeyPressed_G then
-        customForce(forceValue)
+    local speed = IsSetPos and CustomSetPosSpeed or CustomForceSpeed
+
+    local dir = 0
+    if _IsKeyPressed_G then dir = dir + 1 end
+    if _IsKeyPressed_H then dir = dir - 1 end
+
+    if IsSetPos and dir ~= 0 then
+        -- move in short steps and re-steer after EACH step, so the result you see is always already corrected
+        local steps = math.max(1, math.ceil(speed / MaxStepDistance))
+        for _ = 1, steps do
+            customForce(dir * speed / steps)
+            trace_handle(true)
+        end
+    else
+        if dir ~= 0 then customForce(dir * speed) end
+        trace_handle(dir ~= 0)
     end
-    if _IsKeyPressed_H then
-        customForce(-forceValue)
+
+    if IsSetPos and KillPhysicsDrift then
+        stopDrift()
     end
-    
-    
 end)
-
-
-
-

@@ -3,7 +3,7 @@
 --@client
 
 local Target = owner()
-Target = find.playersByName("markiz")[1]
+--Target = find.playersByName("markiz")[1]
 print(Target)
 
 
