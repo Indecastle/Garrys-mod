@@ -1,0 +1,109 @@
+{
+  "url": "D:\\SteamLibrary\\steamapps\\common\\GarrysMod\\garrysmod\\data\\starfall\\Resources\\stalker\\merged.mp3",
+  "items": {
+    "sidorovich-ya-tebya-spas": {
+      "Start": 0.0,
+      "End": 26.331
+    },
+    "trader1a": {
+      "Start": 27.331,
+      "End": 30.546
+    },
+    "trader1b": {
+      "Start": 31.546,
+      "End": 34.804
+    },
+    "trader3b": {
+      "Start": 35.804,
+      "End": 38.629
+    },
+    "trader3c": {
+      "Start": 39.629,
+      "End": 41.584
+    },
+    "trader_script1a_1": {
+      "Start": 42.584,
+      "End": 43.572
+    },
+    "trader_script1a_2": {
+      "Start": 44.572,
+      "End": 45.593
+    },
+    "trader_script1a_3": {
+      "Start": 46.592,
+      "End": 47.984
+    },
+    "trader_script1a_4": {
+      "Start": 48.984,
+      "End": 50.463
+    },
+    "trader_script1a_5": {
+      "Start": 51.463,
+      "End": 52.469
+    },
+    "trader_script1a_6": {
+      "Start": 53.469,
+      "End": 54.59
+    },
+    "trader_script1b_1": {
+      "Start": 55.59,
+      "End": 57.493
+    },
+    "trader_script1b_2": {
+      "Start": 58.493,
+      "End": 62.111
+    },
+    "trader_script1b_3": {
+      "Start": 63.111,
+      "End": 64.276
+    },
+    "trader_script1b_4": {
+      "Start": 65.276,
+      "End": 66.401
+    },
+    "trader_script1b_5": {
+      "Start": 67.401,
+      "End": 69.422
+    },
+    "trader_script1b_6": {
+      "Start": 70.422,
+      "End": 72.31
+    },
+    "trader_script1c_1": {
+      "Start": 73.31,
+      "End": 76.304
+    },
+    "trader_script1c_2": {
+      "Start": 77.304,
+      "End": 80.91
+    },
+    "trader_script1c_3": {
+      "Start": 81.91,
+      "End": 84.373
+    },
+    "trader_script1c_5": {
+      "Start": 85.373,
+      "End": 88.457
+    },
+    "trader_script1c_6": {
+      "Start": 89.457,
+      "End": 92.033
+    },
+    "trader_script1c_7": {
+      "Start": 93.033,
+      "End": 95.452
+    },
+    "trader_script1c_8": {
+      "Start": 96.452,
+      "End": 98.485
+    },
+    "trader_tutorial_rejection_1": {
+      "Start": 99.485,
+      "End": 102.145
+    },
+    "trader_tutorial_rejection_2": {
+      "Start": 103.145,
+      "End": 105.747
+    }
+  }
+}

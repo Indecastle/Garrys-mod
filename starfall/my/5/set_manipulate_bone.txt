@@ -15,6 +15,8 @@ local bone_Spine = Target:lookupBone("ValveBiped.Bip01_Spine")
 local bone_Spine1 = Target:lookupBone("ValveBiped.Bip01_Spine1")
 local bone_Spine2 = Target:lookupBone("ValveBiped.Bip01_Spine2")
 local bone_Spine4 = Target:lookupBone("ValveBiped.Bip01_Spine4")
+local bone_L_Hand = Target:lookupBone("ValveBiped.Bip01_L_Hand")
+local bone_R_Hand = Target:lookupBone("ValveBiped.Bip01_R_Hand")
 local bone_L_Thigh = Target:lookupBone("ValveBiped.Bip01_L_Thigh")
 local bone_R_Thigh = Target:lookupBone("ValveBiped.Bip01_R_Thigh")
 
@@ -57,7 +59,7 @@ hook.add('think', '3', function()
 end)
 */
 
-
+Target:manipulateBoneScale(bone_R_Hand, Vector(5)) -- Vector(i, 0.01, i)
 
 hook.add("Removed", "", function()
     for i = 0, Target:getBoneCount() - 1 do
