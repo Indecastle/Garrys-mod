@@ -1,9 +1,9 @@
-local Owner = player.GetBySteamID('STEAM_0:1:54066003') -- Markiz
-
-local ModelName = "models/player_ariel.mdl"
+local Owner = player.GetBySteamID('STEAM_0:1:54066003')
+local ModelName = "models/props_borealis/bluebarrel001.mdl"
 local Delay = 5
-
 local _timerName = 'Markiz_ChangeModel'
+
+Markiz_OriginalModels = Markiz_OriginalModels or {}
 
 if timer.Exists(_timerName) then
     if LocalPlayer() == Owner then
@@ -14,17 +14,18 @@ if timer.Exists(_timerName) then
     return
 end
 
-local Models = {}
-
-for i, p in ipairs(player.GetAll()) do
-    Models[p] = p:GetModel()
+for _, p in ipairs(player.GetAll()) do
+    if Markiz_OriginalModels[p] == nil then
+        Markiz_OriginalModels[p] = p:GetModel()
+    end
     p:SetModel(ModelName)
 end
 
 timer.Create(_timerName, Delay, 1, function()
-    for i, p in ipairs(player.GetAll()) do
-        if IsValid(p) and Models[p] ~= nil then
-            p:SetModel(Models[p])
+    for p, mdl in pairs(Markiz_OriginalModels) do
+        if IsValid(p) then
+            p:SetModel(mdl)
         end
     end
+    Markiz_OriginalModels = nil
 end)

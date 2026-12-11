@@ -5,7 +5,9 @@
 -- version 3.0.0
 
 --@include https://raw.githubusercontent.com/Jacbo1/Public-Starfall/main/SafeNet/safeNet.lua as SafeNet
+--include libs/safenet.txt as SafeNet
 --@include https://raw.githubusercontent.com/Jacbo1/Public-Starfall/refs/heads/main/Spawn%20Blocking/spawn_blocking.lua as SpawnBlocking
+--include libs/spawn_blocking.txt as SpawnBlocking
 local oldNet = net
 local net = require("SafeNet")
 require("SpawnBlocking")

@@ -11,7 +11,7 @@ dofile("libs/sprites_data.txt")
 local SpriteManager = require("libs/sprites1.txt")
 
 
-local img = "ricardo1"
+local img = "triangle"
 local maxh = 10*20
 local delay = 0.05
 

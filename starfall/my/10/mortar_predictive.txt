@@ -1028,8 +1028,8 @@ hook.add("renderoffscreen", "Camera", function()
         render.drawText(512, 410, string.format("%d s", math.round(aim.t, 0)), 1)
     end
     render.setFont(fontRec)
-    local rngText = aim.dist < 10000 and math.floor(aim.dist) or 
-    render.drawText(512, 450, string.format("RNG %d", math.floor(aim.dist)), 1)
+    local rngText = aim.dist < 10000 and math.floor(aim.dist) or ""
+    render.drawText(512, 450, string.format("R %d", math.floor(aim.dist)), 1)
 
     if reloading then
         render.setFont(fontText)

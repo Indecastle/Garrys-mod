@@ -39,7 +39,8 @@ local URLS = {
 local img = "cat"
 
 local maxh = 100
-local FarZ = 700
+local FarZ = 1000
+local Brightness = 2
 local ThirdPersonMode = true
 
 local Target = owner()
@@ -262,7 +263,7 @@ hook.add("renderscene", "UpdateFlashlight", function()
     
     
     flashlight:setTexture(texture)
-    flashlight:setBrightness(isFlashOn and 1 or 0)
+    flashlight:setBrightness(isFlashOn and Brightness or 0)
     flashlight:setFarZ(FarZ)
     flashlight:setFOV(45)
     flashlight:setColor(Color(255, 255, 255))

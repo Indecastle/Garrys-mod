@@ -25,7 +25,7 @@ local texture = material.create("VertexLitGeneric")
 
 local VertexAlpha= false
 local VertexColor= false
-local AlphaTest= false
+local AlphaTest= true
 local Additive= false
 local Translucent= false
 

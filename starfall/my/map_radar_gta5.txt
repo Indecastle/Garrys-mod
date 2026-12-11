@@ -77,6 +77,42 @@ local MapConfigs = {
         Z = 10000,
         Zoom = 4
     },
+    ["gm_novenka_cb"] = {
+        Detail = 5,
+        AutoMap = true,
+        SizeMap = 30000,
+        BoundsMin = nil,
+        BoundsMax = nil,
+        CamHeight = 20000,
+        Z = 10000,
+        Zoom = 4
+    },
+    ["gm_buildstruct"] = {
+        Detail = 5,
+        AutoMap = true,
+        SizeMap = 30000,
+        BoundsMin = nil,
+        BoundsMax = nil,
+        CamHeight = 1000,
+        Z = 10000,
+        Zoom = 4
+    },
+    ["gm_bigcity_improved_lite"] = {
+        Detail = 5,
+        AutoMap = true,
+        SizeMap = 30000,
+        BoundsMin = nil,
+        BoundsMax = nil,
+        CamHeight = 4000,
+        Z = 10000,
+        Zoom = 4
+    },
+    ["gm_graveltown"] = {
+        Detail = 5,
+        AutoMap = true,
+        CamHeight = 10000,
+        Zoom = 4
+    },
 }
 
 local CurrentMapConfig = MapConfigs[game.getMap()] or {}
@@ -113,7 +149,7 @@ local MapTilt = 0.6 -- (0-1)
 local IsBottomPos = false
 local IsRightPos = false
 local MapPosX = 10
-local MapPosY = 10
+local MapPosY = 25
 
 local RenderDistanceLimit = 35000000
 local Filtering = false

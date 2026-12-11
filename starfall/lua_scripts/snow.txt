@@ -3,127 +3,186 @@ AddCSLuaFile()
 if SERVER then return end
 
 local target_texture = "nature/snowfloor001a"
-local default_value = false
-local snow_enabled = CreateClientConVar("snowflakes_enabled", default_value and "1" or "0", true, false)
-local old_value = snow_enabled:SetBool(default_value)
-local emitter = ParticleEmitter(Vector(), false)
+local snow_enabled = CreateClientConVar("snowflakes_enabled", "0", true, false)
 
-// change grass to snow
+markiz_snow_old_mats = markiz_snow_old_mats or {}
+markiz_snow_applied  = markiz_snow_applied
+
+local emitter       = ParticleEmitter(Vector(), false)
+local snow_material = Material("particle/particle_smokegrenade1")
+
+--  
+local FLAKE_SIZE_MIN      = 1.0
+local FLAKE_SIZE_MAX      = 3.0
+local flake_scale         = 0.6
+
+--   (      )
+local SPAWN_RADIUS        = 3500
+local SPAWN_Z_MIN         = 100
+local SPAWN_Z_MAX         = 800
+local PARTICLES_PER_FRAME = 10    --  , ..   
+
+--  
+local FALL_SPEED    = 100
+
+-- 
+local WIND_DIR      = Vector(0.7, 0.7, 0)
+local WIND_STRENGTH = 60
+local WIND_JITTER   = 15
+
+-- Velocity bias (     )
+local VEL_BIAS_MULT = 1.8
+local VEL_BIAS_MAX  = 3000
+
 local mat_whitelist = {
-	["grass"] = true,
-	["dirt"] = true,
-	["paper"] = true,
-	["antlionsand"] = true,
+    ["grass"]       = true,
+    ["dirt"]        = true,
+    ["paper"]       = true,
+    ["antlionsand"] = true,
 }
 
-markiz_snow_old_mats = {}
-
+-- -----------------   -----------------
 
 local function saveOldData(mat)
-	local texture = mat:GetString("$basetexture")
-	
-	markiz_snow_old_mats[mat] = markiz_snow_old_mats[mat] != nil and markiz_snow_old_mats[mat] or {
-		basetexture = texture,
-		basetexture2 = mat:GetString("$basetexture2"),
-		color2 = mat:GetVector("$color2"),
-	}
+    if markiz_snow_old_mats[mat] ~= nil then return end
+    local color2 = mat:GetVector("$color2")
+    if color2 == Vector(0, 0, 0) then color2 = Vector(1, 1, 1) end
+    markiz_snow_old_mats[mat] = {
+        basetexture  = mat:GetString("$basetexture"),
+        basetexture2 = mat:GetString("$basetexture2"),
+        color2       = color2,
+    }
 end
-
 
 local function setSnowFloor()
-	for k, v in ipairs(game.GetWorld():GetBrushSurfaces()) do
-		local mat = v:GetMaterial()
-		local mat_surfaceprop = string.lower(mat:GetString("$surfaceprop") or "")
-		if mat_whitelist[mat_surfaceprop] then
-			saveOldData(mat)
-		end
-	end
-
-	for k, v in ipairs(game.GetWorld():GetBrushSurfaces()) do
-		local mat = v:GetMaterial()
-		local mat_surfaceprop = string.lower(mat:GetString("$surfaceprop") or "")
-		if mat_whitelist[mat_surfaceprop] then
-			mat:SetTexture("$basetexture", target_texture)
-			mat:SetTexture("$basetexture2", target_texture)
-			mat:SetVector("$color2", Vector(0.6, 0.6, 0.6))	// snow is kinda bright, tone it down a bit.
-			mat:Recompute()
-		end
-	end
-
-	local mat0 = Material("infmap/flatgrass")
-	saveOldData(mat0)
-	mat0:SetTexture("$basetexture", target_texture)
-	mat0:SetVector("$color2", Vector(0.75, 0.75, 0.75))
+    for _, v in ipairs(game.GetWorld():GetBrushSurfaces()) do
+        local mat = v:GetMaterial()
+        if mat_whitelist[string.lower(mat:GetString("$surfaceprop") or "")] then
+            saveOldData(mat)
+        end
+    end
+    for _, v in ipairs(game.GetWorld():GetBrushSurfaces()) do
+        local mat = v:GetMaterial()
+        if mat_whitelist[string.lower(mat:GetString("$surfaceprop") or "")] then
+            mat:SetTexture("$basetexture",  target_texture)
+            mat:SetTexture("$basetexture2", target_texture)
+            mat:SetVector("$color2",        Vector(0.6, 0.6, 0.6))
+            mat:Recompute()
+        end
+    end
+    local mat0 = Material("infmap/flatgrass")
+    saveOldData(mat0)
+    mat0:SetTexture("$basetexture", target_texture)
+    mat0:SetVector("$color2",       Vector(0.75, 0.75, 0.75))
+    mat0:Recompute()
 end
-
 
 local function removeSnowFloor()
-	for mat, data in pairs( markiz_snow_old_mats ) do
-		mat:SetTexture( "$basetexture", data.basetexture or '' )
-		mat:SetTexture( "$basetexture2", data.basetexture2 or '' )
-		mat:SetVector( "$color2", data.color2 or Vector(1,1,1) )
-		mat:Recompute()
-	end
-	markiz_snow_old_mats = {}
+    for mat, data in pairs(markiz_snow_old_mats) do
+        mat:SetTexture("$basetexture",  data.basetexture  or "")
+        mat:SetTexture("$basetexture2", data.basetexture2 or "")
+        mat:SetVector("$color2",        data.color2       or Vector(1, 1, 1))
+        mat:Recompute()
+    end
+    markiz_snow_old_mats = {}
 end
 
+-- -----------------  -----------------
 
-hook.Add("InitPostEntity", "snow_initialize", function()
-	if default_value then
-		-- setSnowFloor()
-	end
-end)
+local function spawnSnowflake(centerPos)
+    local startpos = centerPos + Vector(
+        math.Rand(-SPAWN_RADIUS, SPAWN_RADIUS),
+        math.Rand(-SPAWN_RADIUS, SPAWN_RADIUS),
+        math.Rand(SPAWN_Z_MIN, SPAWN_Z_MAX)
+    )
 
+    local tr = util.TraceLine({
+        start  = startpos,
+        endpos = startpos + Vector(0, 0, -(SPAWN_Z_MAX + 2000)),
+        mask   = MASK_SOLID_BRUSHONLY,
+    })
+    local fall_dist = startpos.z - tr.HitPos.z
+    if fall_dist < 50 then return end
+
+    --    + 0.5   (  1.5)
+    local die_time = math.Clamp(fall_dist / FALL_SPEED + 0.5, 2, 15)
+
+    local particle = emitter:Add(snow_material, startpos)
+    if not particle then return end
+
+    particle:SetDieTime(die_time)
+
+    -- Fade-in   30%      
+    particle:SetStartAlpha(30)
+    particle:SetEndAlpha(255)
+
+    particle:SetAirResistance(0)
+    particle:SetGravity(Vector(0, 0, 0))
+
+    local flake_size = math.Rand(FLAKE_SIZE_MIN, FLAKE_SIZE_MAX) * flake_scale
+    particle:SetStartSize(flake_size)
+    particle:SetEndSize(flake_size)
+
+    -- :   +  
+    particle:SetVelocity(Vector(
+        WIND_DIR.x * WIND_STRENGTH + math.Rand(-WIND_JITTER, WIND_JITTER),
+        WIND_DIR.y * WIND_STRENGTH + math.Rand(-WIND_JITTER, WIND_JITTER),
+        -FALL_SPEED
+    ))
+
+    particle:SetCollide(false)
+    particle:SetNextThink(CurTime())
+end
+
+-- -----------------   -----------------
 
 hook.Add("Think", "snow_spawn", function()
-	if !snow_enabled then return end
-	local new_value = snow_enabled:GetBool()
-	if new_value != old_value then
-		old_value = new_value
-		if new_value then setSnowFloor()
-		else removeSnowFloor() end
-	end
-	
-	if !new_value then return end
-	if !util.IsSkyboxVisibleFromPoint(EyePos()) then return end
-	-- if !spawned then return end
+    local new_value = snow_enabled:GetBool()
+    if markiz_snow_applied == nil then markiz_snow_applied = false end
 
+    if new_value ~= markiz_snow_applied then
+        markiz_snow_applied = new_value
+        if new_value then setSnowFloor() else removeSnowFloor() end
+    end
 
-	for i = 1, 5 do
-		local startpos = EyePos() + Vector(math.Rand(-3000, 3000), math.Rand(-3000, 3000), math.Rand(1000, 2000))
-		local particle = emitter:Add("particle/particle_glow_04", startpos)
-		if particle then
-			local tr = util.QuickTrace(startpos, Vector(0, 0, -2000)).HitPos
-			local dietime = (startpos[3] - tr[3]) * 0.0035	// weird conversion
-			particle:SetDieTime(math.min(dietime, 10)) 
-		
-			particle:SetStartAlpha(255)
-			particle:SetEndAlpha(255) 
-			particle:SetAirResistance(120)
-		
-			local flake_size = math.Rand(2, 5)
-			particle:SetStartSize(flake_size) 
-			particle:SetEndSize(flake_size) 
-		
-			particle:SetGravity(Vector(0, 0, -600)) 
-			particle:SetVelocity(Vector(0, 0, -600))
-			particle:SetNextThink(CurTime())
-		end
-	end
+    if not new_value then return end
+    if not util.IsSkyboxVisibleFromPoint(EyePos()) then return end
+
+    local ply = LocalPlayer()
+    local vel = ply:GetVelocity()
+
+    --       ( 3000 )
+    local bias = Vector(vel.x, vel.y, 0) * VEL_BIAS_MULT
+    local biasLen = bias:Length()
+    if biasLen > VEL_BIAS_MAX then
+        bias = bias / biasLen * VEL_BIAS_MAX
+    end
+
+    local center = EyePos() + bias
+
+    for i = 1, PARTICLES_PER_FRAME do
+        spawnSnowflake(center)
+    end
 end)
 
+-- -----------------  -----------------
 
 local function calc_fog(mult)
-	if !snow_enabled or !snow_enabled:GetBool() then return end
-
-	render.FogStart(0)
-	render.FogMaxDensity(1)	// magic numbers that look good
-	render.FogColor(240, 240, 240)
-	render.FogEnd(20000 * (mult or 1))
-	render.FogMode(MATERIAL_FOG_LINEAR)
-	return true
+    if not snow_enabled or not snow_enabled:GetBool() then return end
+    render.FogStart(0)
+    render.FogMaxDensity(1)
+    render.FogColor(240, 240, 240)
+    render.FogEnd(20000 * (mult or 1))
+    render.FogMode(MATERIAL_FOG_LINEAR)
+    return true
 end
-
 
 hook.Add("SetupWorldFog", "!snowfog", calc_fog)
 hook.Add("SetupSkyboxFog", "!snowfog", calc_fog)
+
+-- -----------------     -----------------
+
+hook.Add("InitPostEntity", "snow_map_reset", function()
+    markiz_snow_old_mats = {}
+    markiz_snow_applied  = false
+end)
