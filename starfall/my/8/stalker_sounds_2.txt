@@ -1,0 +1,224 @@
+--@name Stalker sounds 2
+--@author Markiz    
+--@shared
+
+
+local Volume = 1
+local VolumeBackground = 0.4
+local Speed = 1
+
+local NextSoundDelay = 10
+local AgainLoadDelay = 2
+
+local LimitSounds = 19
+local Radius = 2000
+
+
+------------------------------------------------------------------------------------
+
+local _backgroundSoundUrl = "https://raw.githubusercontent.com/Indecastle/Garrys-mod/refs/heads/master/starfall/Resources/stalker/stalker--muzyka-iz-stalkera-u-sidorovicha.mp3"
+
+-- =================================================================================
+
+
+if SERVER then
+    
+    local WW = chip():getWirelink()
+    
+    wire.adjustPorts(
+        {
+            ON="number",
+        },
+        {
+        }
+    )
+    
+    hook.add("input", "", function(input_name, value) 
+        if input_name == 'ON' then
+            net.start("Active")
+            net.writeBool(value != 0 and true or false)
+            net.send()
+        end
+    end)
+    
+    hook.add("ClientInitialized", "cl_init", function(ply)
+        if !WW:isWired('ON') then return end
+        
+        net.start("Active")
+        net.writeBool(!WW:isWired('ON') or wire.ports.ON != 0)
+        net.send(ply)
+    end)
+    
+    return
+end
+
+---------------
+
+local _isActive = true
+local _sounds = {}
+local _currentSound = nil
+local _currentBackgroundSound = nil
+
+
+-------------------- SoundManager -------------------------------------------
+
+local SoundManager = class("SoundManager")
+    
+function SoundManager:initialize(url, items, fadeMax)
+    /*schema: 
+    {
+        url: string,
+        items: dict[string: { Start: float, End: float, Volume: float? }]
+    }*/
+    
+    self._timerKey = ''..math.random(10000)..'_'..math.random(10000)..'_'..math.random(10000)
+    
+    self.Url = url
+    self.Items = items
+    self.IsPlaying = false
+    
+    bass.loadURL(url, "3d noblock noplay", function(Sound)
+        if not isValid(Sound) then return end
+        Sound:setLooping(false)
+        Sound:setPitch(1)
+        --Sound:setVolume(1)
+        Sound:setFade(50, fadeMax)
+        self.Sound = Sound
+        --print(Sound:getLength())
+    end)
+    
+end
+
+function SoundManager:isLoaded()
+    return self.Sound != nil
+end
+
+function SoundManager:play(key, pos)
+    if !self:isLoaded() then return end
+    local data = self.Items[key]
+    self.Sound:pause()
+    self.Sound:setPos(pos)
+    self.Sound:setVolume(data.Volume or 1)
+    timer.remove(self._timerKey)
+    timer.create(self._timerKey, data.End - data.Start, 1, function()
+        self.Sound:pause()
+        self.IsPlaying = false
+    end)
+    self.Sound:setTime(data.Start)
+    self.Sound:play()
+    
+    self.IsPlaying = true
+end
+
+function SoundManager:playRandom(pos)
+    if !self:isLoaded() then return end
+    local v, k = table.random(self.Items)
+    self:play(k, pos)
+    return v
+end
+
+
+local sounds1 = nil
+
+
+---------------------------------------------------------------
+
+
+net.receive("Active", function(len)
+    _isActive = net.readBool()
+    if #_sounds > 0 then
+        if _isActive then
+            playSound(1)
+        else
+            stopSound()
+        end
+    end
+end)
+
+
+function loadBackgroundSound(temp)
+    if _backgroundSoundUrl == nil then return end
+
+    bass.loadURL(_backgroundSoundUrl, "3d noblock", function(Sound)
+        if !isValid(Sound) then
+            if temp > 5 then return end
+            timer.simple(AgainLoadDelay, function()
+                loadBackgroundSound(temp + 1)
+            end)
+            return 
+        end
+        
+        _currentBackgroundSound = Sound
+        
+        Sound:setLooping(true)
+        Sound:setPitch(1)
+        Sound:setFade(50, 1000)
+        Sound:setVolume(VolumeBackground) 
+        
+        timer.create("setPosBackgroundSound", 1, 0, function()
+            Sound:play()
+            Sound:setPos(chip():getPos())
+        end)
+    end)
+end
+
+
+function loadUrl(temp)
+    local items = {
+        ["sidorovich-ya-tebya-spas"] = {Start = 0.0, End = 26.331},
+        ["trader1a"] = {Start = 27.331, End = 30.546},
+        ["trader1b"] = {Start = 31.546, End = 34.804},
+        ["trader3b"] = {Start = 35.804, End = 38.629},
+        ["trader3c"] = {Start = 39.629, End = 41.584},
+        ["trader_script1a_1"] = {Start = 42.584, End = 43.572},
+        ["trader_script1a_2"] = {Start = 44.572, End = 45.593},
+        ["trader_script1a_3"] = {Start = 46.592, End = 47.984},
+        ["trader_script1a_4"] = {Start = 48.984, End = 50.463},
+        ["trader_script1a_5"] = {Start = 51.463, End = 52.469},
+        ["trader_script1a_6"] = {Start = 53.469, End = 54.59},
+        ["trader_script1b_1"] = {Start = 55.59, End = 57.493},
+        ["trader_script1b_2"] = {Start = 58.493, End = 62.111},
+        ["trader_script1b_3"] = {Start = 63.111, End = 64.276},
+        ["trader_script1b_4"] = {Start = 65.276, End = 66.401},
+        ["trader_script1b_5"] = {Start = 67.401, End = 69.422},
+        ["trader_script1b_6"] = {Start = 70.422, End = 72.31},
+        ["trader_script1c_1"] = {Start = 73.31, End = 76.304},
+        ["trader_script1c_2"] = {Start = 77.304, End = 80.91},
+        ["trader_script1c_3"] = {Start = 81.91, End = 84.373},
+        ["trader_script1c_5"] = {Start = 85.373, End = 88.457},
+        ["trader_script1c_6"] = {Start = 89.457, End = 92.033},
+        ["trader_script1c_7"] = {Start = 93.033, End = 95.452},
+        ["trader_script1c_8"] = {Start = 96.452, End = 98.485},
+        ["trader_tutorial_rejection_1"] = {Start = 99.485, End = 102.145},
+        ["trader_tutorial_rejection_2"] = {Start = 103.145, End = 105.747},
+    }
+    sounds1 = SoundManager:new("https://raw.githubusercontent.com/Indecastle/Garrys-mod/refs/heads/master/starfall/Resources/stalker/merged.mp3", items, 500)
+    
+    for k, v in pairs(items) do
+        v.Seconds = v.End - v.Start
+    end
+end
+
+
+function stopSound()
+    timer.remove("snd")
+end
+
+
+function playSound(seconds)
+    timer.create("snd", seconds, 1, function(len)    
+        if !sounds1:isLoaded() or !_isActive then
+            playSound(1)
+            return
+        end
+
+        local sndData = sounds1:playRandom(chip():getPos())
+        
+        playSound(sndData.Seconds/Speed + NextSoundDelay)
+    end)
+end
+
+loadBackgroundSound(1)
+loadUrl(1)
+playSound(1)
+

@@ -14,8 +14,8 @@ local holo = holograms.create(chip():getPos(), chip():getAngles()+Angle(0,0,90),
 holo:setColor(Color(0,0,0,0))
 --holo:setParent(chip())
 
-timer.create("holo_ang", 0, 0, function()
-    local x = timer.systime() * 7.5 * Speed
+hook.add("think", "anim", function()
+    local x = timer.systime() * 7.3 * Speed
     holo:setAngles(chip():localToWorldAngles(Angle(0,0,90+math.sin(x)*45)))  
     holo:setPos(chip():localToWorld(Vector(0, -math.sin(x)*5*Scale, -math.cos(x*2)*2.5*Scale+3*Scale )))
 end)
